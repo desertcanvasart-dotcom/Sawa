@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  durationShapeError, DAY_TOUR_DURATION, PACKAGE_DURATION, EXTENDED_DAY_HOURS,
+  durationShapeError, DAY_TOUR_DURATION, PACKAGE_DURATION, EXTENDED_DAY_HOURS, HALF_DAY_HOURS,
 } from "../shared/booking-policy.js";
 import { tourPath } from "./slug.js";
 import { appSource, mainSource } from "./app-source.js";
@@ -53,6 +53,19 @@ test("over eight hours is an Extended day", () => {
   assert.equal(durationShapeError("day_tour", `Full day · about ${EXTENDED_DAY_HOURS} hours`), null);
   assert.match(durationShapeError("day_tour", "Full day · about 15 hours"), /Extended day/);
   assert.match(durationShapeError("day_tour", "Extended day · about 5 hours"), /Full day/);
+});
+
+test("under five hours is a Half day; five hours is still a Full day", () => {
+  // The Nubian temples morning (4.5 hours) read "Full day" in its header
+  // because the format had no shorter tier. Five-hour tours already listed as
+  // "Full day" stay valid, so no existing product is refused on its next edit.
+  assert.equal(durationShapeError("day_tour", "Half day · about 4.5 hours"), null);
+  assert.equal(durationShapeError("day_tour", "Half day · about 3 hours"), null);
+  assert.equal(durationShapeError("day_tour", `Full day · about ${HALF_DAY_HOURS} hours`), null);
+  assert.match(durationShapeError("day_tour", "Full day · about 4.5 hours"), /Half day/);
+  assert.match(durationShapeError("day_tour", "Half day · about 5 hours"), /Full day/);
+  assert.match(durationShapeError("day_tour", "Half day · about 9 hours"), /Extended day/);
+  assert.match(durationShapeError("package", "Half day · about 4 hours"), /day tour's duration/);
 });
 
 test("a blank duration is left alone", () => {
@@ -143,6 +156,8 @@ test("durations are read from what people type into the house format", async () 
     ["10 hours", "Extended day · about 10 hours"], ["Full day · about 15 hours", "Extended day · about 15 hours"],
     ["7.5 hours", "Full day · about 7.5 hours"], ["8", "Full day · about 8 hours"],
     ["Full day · about 8 hours", "Full day · about 8 hours"],
+    ["4.5 hours", "Half day · about 4.5 hours"], ["3h", "Half day · about 3 hours"],
+    ["Full day · about 4.5 hours", "Half day · about 4.5 hours"], ["5 hours", "Full day · about 5 hours"],
   ];
   const pkg = [
     ["5 days 4 nights", "5 days · 4 nights"], ["5d/4n", "5 days · 4 nights"], ["5 days, 4 nights", "5 days · 4 nights"],
