@@ -167,18 +167,30 @@ export const CANCELLATION_QUALIFIER =
 // It doubles as the house-format rule, which was previously written down
 // nowhere a machine could read:
 //
-//   day tour   "Full day · about 8 hours"        up to eight hours
+//   day tour   "Half day · about 4 hours"        under five hours
+//              "Full day · about 8 hours"        five to eight hours
 //              "Extended day · about 15 hours"   beyond eight
 //   package    "5 days · 4 nights"
 //
 // Checked only when a duration is given. Blank is left alone — an agency listing
 // in draft has no duration yet, and refusing to save it would push the work
 // somewhere this rule cannot see.
-export const DAY_TOUR_DURATION = /^(Full day|Extended day) · about (\d+(?:\.\d+)?) hours?$/;
+export const DAY_TOUR_DURATION = /^(Half day|Full day|Extended day) · about (\d+(?:\.\d+)?) hours?$/;
 export const PACKAGE_DURATION = /^\d+ days? · \d+ nights?$/;
 
 // Beyond this, a day tour is an "Extended day". Eight hours is still a full day.
 export const EXTENDED_DAY_HOURS = 8;
+// Under this, a day tour is a "Half day": a morning on the water at Kalabsha,
+// an afternoon at Philae. Five hours is still a full day (the catalogue has
+// five-hour tours listed as such); under five is a half day.
+export const HALF_DAY_HOURS = 5;
+
+// The label the hours call for. One place, so the check and the rewrite agree.
+export function dayTourLabel(hours) {
+  if (hours > EXTENDED_DAY_HOURS) return "Extended day";
+  if (hours >= HALF_DAY_HOURS) return "Full day";
+  return "Half day";
+}
 
 export function durationShapeError(type, duration) {
   const d = String(duration || "").trim();
@@ -197,15 +209,18 @@ export function durationShapeError(type, duration) {
   if (!m) {
     return PACKAGE_DURATION.test(d)
       ? `"${d}" is a package's duration, but this is saved as a day tour.`
-      : `A day tour's duration reads "Full day · about 8 hours" or `
+      : `A day tour's duration reads "Half day · about 4 hours", "Full day · about 8 hours" or `
         + `"Extended day · about 10 hours". Got "${d}".`;
   }
   const hours = Number(m[2]);
-  const wanted = hours > EXTENDED_DAY_HOURS ? "Extended day" : "Full day";
+  const wanted = dayTourLabel(hours);
   if (m[1] !== wanted) {
-    return hours > EXTENDED_DAY_HOURS
-      ? `${hours} hours is an "Extended day", not a "Full day".`
-      : `${hours} hours is a "Full day". "Extended day" is for more than ${EXTENDED_DAY_HOURS} hours.`;
+    const range = wanted === "Half day"
+      ? `under ${HALF_DAY_HOURS} hours`
+      : wanted === "Full day"
+        ? `${HALF_DAY_HOURS} to ${EXTENDED_DAY_HOURS} hours`
+        : `more than ${EXTENDED_DAY_HOURS} hours`;
+    return `${hours} hours is a "${wanted}" (${range}), not a "${m[1]}".`;
   }
   return null;
 }
@@ -219,7 +234,8 @@ export function durationShapeError(type, duration) {
 // generously and rewritten into the format:
 //
 //   day tour   "8 hours", "8h", "8 hrs", "about 8 hours", "Full day - 8 hours"
-//              → "Full day · about 8 hours"; over eight → "Extended day · …"
+//              → "Full day · about 8 hours"; under five → "Half day · …";
+//              over eight → "Extended day · …"
 //   package    "5 days 4 nights", "5d/4n", "5 days, 4 nights" → "5 days · 4 nights"
 //              "5 days" alone → "5 days · 4 nights" (one fewer night than days);
 //              "4 nights" alone → "5 days · 4 nights"
@@ -244,7 +260,7 @@ export function normalizeDuration(type, raw) {
   if (!hours) return d;
   const h = Number(hours[1].replace(",", "."));
   if (!(h > 0) || h > 24) return d;
-  return `${h > EXTENDED_DAY_HOURS ? "Extended day" : "Full day"} · about ${h} hour${h === 1 ? "" : "s"}`;
+  return `${dayTourLabel(h)} · about ${h} hour${h === 1 ? "" : "s"}`;
 }
 
 // ---------------------------------------------------------------------------

@@ -993,7 +993,8 @@ export function ProductEditor({ type: typeProp, existing, destinations = [], dep
               {pkg && <Field label="Cities (comma-separated)" full><input value={f.cities} onChange={set("cities")} placeholder="Cairo, Luxor" /></Field>}
               {pkg && <Field label="Nights"><input type="number" min="1" value={f.nights} onChange={set("nights")} /></Field>}
               {/* Typed freely, stored in the house format (normalizeDuration):
-                  "8 hours" becomes "Full day · about 8 hours". The preview
+                  "8 hours" becomes "Full day · about 8 hours", "4 hours" a
+                  "Half day", over eight an "Extended day". The preview
                   shows exactly what will be saved; only text that can't be
                   read at all is refused, with the reason under the field. */}
               <Field label="Duration">
