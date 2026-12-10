@@ -16,7 +16,7 @@
 // Env: AUTOURA_SYNC_URL      e.g. https://getautoura.net/api/webhooks/departures
 //      AUTOURA_CAPACITY_URL  e.g. https://getautoura.net/api/integrations/capacity
 //      AUTOURA_SYNC_SECRET   shared HMAC secret (same value on both apps)
-//      AUTOURA_BRAND_KEY     default "sawa-tours"
+//      AUTOURA_BRAND_KEY     default "sawa" (Autoura's brand mapping for the Sawa Tours company)
 // ============================================
 
 import { createHmac } from "node:crypto";
@@ -29,7 +29,7 @@ import { rethrowIfProgrammerError, surfaceProgrammerError } from "./errors.js";
 // NOTE: the db pool is imported lazily inside loadInventory() so this module
 // (and its pure payload builder) can be unit-tested without a DATABASE_URL.
 
-const BRAND = () => process.env.AUTOURA_BRAND_KEY || "sawa-tours";
+const BRAND = () => process.env.AUTOURA_BRAND_KEY || "sawa";
 const syncConfigured = () => !!(process.env.AUTOURA_SYNC_URL && process.env.AUTOURA_SYNC_SECRET);
 
 const sign = (secret, t, body) => createHmac("sha256", secret).update(`${t}.${body}`).digest("hex");
@@ -91,6 +91,9 @@ export function buildDeparturePayload(inventory) {
     sentAt: new Date().toISOString(),
     departure: {
       externalId: String(dep.id),
+      // Which tour this date belongs to. Autoura attaches the departure to the
+      // tour tagged with this id; a product id names a tour, not a person.
+      tourProductId: dep.tourProductId || null,
       route: dep.route,
       type: dep.type || "day_tour",
       date: dep.startDate || dep.date,
@@ -124,7 +127,7 @@ async function loadInventory(departureId) {
   const enriched = enrichDeparture(mapDeparture(dep.rows[0], pledges.rows));
   const seatsTaken = seatsTotal(enriched.pledges || []);
   return {
-    id: enriched.id, route: enriched.route, type: enriched.type,
+    id: enriched.id, tourProductId: enriched.tourProductId, route: enriched.route, type: enriched.type,
     date: enriched.date, startDate: enriched.startDate, endDate: enriched.endDate,
     time: enriched.time, city: enriched.city,
     minSeats: enriched.minSeats, maxSeats: enriched.maxSeats,

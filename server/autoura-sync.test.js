@@ -18,7 +18,7 @@ const dep = {
 test("buildDeparturePayload: snapshot shape and live seat count", () => {
   const p = buildDeparturePayload(dep);
   assert.equal(p.event, "departure.sync");
-  assert.equal(p.brand, "sawa-tours");
+  assert.equal(p.brand, "sawa");
   assert.equal(p.departure.externalId, "1037");
   assert.equal(p.departure.date, "2026-10-07");
   assert.equal(p.departure.seatsTaken, 2);
@@ -59,7 +59,7 @@ test("the Autoura payload carries no traveller personal data", () => {
   assert.equal(sent.departure.seatsTaken, 2);
   assert.deepEqual(Object.keys(sent.departure).sort(), [
     "city", "currency", "date", "endDate", "externalId", "maxSeats", "minSeats",
-    "priceFrom", "route", "seatsTaken", "status", "time", "type",
+    "priceFrom", "route", "seatsTaken", "status", "time", "tourProductId", "type",
   ], "the field list is pinned — adding one is a deliberate act, not an accident");
 });
 
@@ -87,4 +87,18 @@ test("even if pledge rows are handed back in, nothing personal reaches the wire"
 
 test("a pending_review departure is never mirrored", () => {
   assert.equal(buildDeparturePayload({ id: 1, status: "pending_review", seatsTaken: 0 }), null);
+});
+
+test("the tour's product id travels, so Autoura can attach the date to its tour", () => {
+  const sent = buildDeparturePayload({
+    id: 7, tourProductId: "tour_memphis_saqqara_dahshur_birth_of_mq41k505",
+    status: "open", route: "Memphis", type: "day_tour", date: "2026-12-21",
+    city: "Cairo", minSeats: 4, maxSeats: 8, publishedRate: 51, seatsTaken: 1,
+  });
+  assert.equal(sent.departure.tourProductId, "tour_memphis_saqqara_dahshur_birth_of_mq41k505");
+  const bare = buildDeparturePayload({
+    id: 8, status: "open", route: "Memphis", type: "day_tour", date: "2026-12-21",
+    city: "Cairo", minSeats: 4, maxSeats: 8, publishedRate: 51, seatsTaken: 0,
+  });
+  assert.equal(bare.departure.tourProductId, null, "no product: sent as null, never left out");
 });
