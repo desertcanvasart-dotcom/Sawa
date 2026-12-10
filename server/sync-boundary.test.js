@@ -81,7 +81,7 @@ test("every live status is mirrored unless the list says otherwise", () => {
 
 const PINNED = [
   "city", "currency", "date", "endDate", "externalId", "maxSeats", "minSeats",
-  "priceFrom", "route", "seatsTaken", "status", "time", "type",
+  "priceFrom", "route", "seatsTaken", "status", "time", "tourProductId", "type",
 ];
 
 // The four paths that now emit, each with the departure shape it produces.
