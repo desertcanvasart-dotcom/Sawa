@@ -105,7 +105,7 @@ function TourCard({ navigate, product }) {
           </strong>
           <span className="tour-card-price">{CURRENCY_SYMBOL}{livePrice} {CURRENCY}</span>
         </div>
-        <p className="tour-card-sub">{product.duration || product.vehicle} · {product.guide}</p>
+        <p className="tour-card-sub">{[product.duration || product.vehicle, product.guide].filter(Boolean).join(" · ")}</p>
         {stops && (
           <div className="route-line">
             {stops.slice(0, 3).map((stop) => <span key={stop}>{stop}</span>)}
