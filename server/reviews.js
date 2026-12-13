@@ -84,6 +84,36 @@ export function reviewBlocker(booking, today = cairoToday()) {
   return null;
 }
 
+// Make (or remake) a booking's private review link, and email it when asked.
+// Shared by the admin button and the daily review-invites job, so both write
+// the same row and send the same email. Returns null when the traveler has
+// already sent a review: a new link never replaces a review that exists.
+export async function inviteForReview(b, { invitedBy = null, send = false, client = pool, sendEmail, reviewRequestEmail } = {}) {
+  if (send && (!sendEmail || !reviewRequestEmail)) throw new Error("inviteForReview: send needs sendEmail and reviewRequestEmail");
+  const token = newToken();
+  const tourDate = lastDay(b);
+  const row = (await client.query(
+    `INSERT INTO customer_reviews (pledge_id, departure_id, tour_product_id, route, tour_date, email, token_hash, invited_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (pledge_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, email = EXCLUDED.email,
+            invited_by = EXCLUDED.invited_by, invited_at = now()
+      WHERE customer_reviews.status = 'invited'
+     RETURNING *`,
+    [b.id, b.departure_id, b.tour_product_id, b.route, tourDate, b.customer_email || null, hash(token), invitedBy])).rows[0];
+  if (!row) return null;
+  const url = reviewUrl(token);
+  let emailed = false;
+  if (send) {
+    const { throughPartner } = await import("./partner.js");
+    const r = await sendEmail(await throughPartner(client, { pledgeId: b.id }, reviewRequestEmail({
+      to: b.customer_email, customerName: firstName(b.customers), route: b.route, dateLabel: tourDate, url,
+    })));
+    emailed = !!r?.ok || r?.mode === "log";
+    if (emailed) await client.query(`UPDATE customer_reviews SET emailed_at = now() WHERE id = $1`, [row.id]);
+  }
+  return { url, emailed, row };
+}
+
 export const reviewSchema = z.object({
   rating: z.coerce.number().int().min(1, "Choose a star rating.").max(5, "Choose a star rating."),
   title: z.string().trim().max(120).optional().nullable(),
@@ -192,27 +222,9 @@ export function registerReviewRoutes(app, {
     const blocker = reviewBlocker(b);
     if (blocker) throw fail(b ? 409 : 404, blocker);
     if (send && !b.customer_email) throw fail(422, "This booking has no email address. Copy the link and send it another way.");
-    const token = newToken();
-    const tourDate = lastDay(b);
-    const row = (await pool.query(
-      `INSERT INTO customer_reviews (pledge_id, departure_id, tour_product_id, route, tour_date, email, token_hash, invited_by)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-       ON CONFLICT (pledge_id) DO UPDATE SET token_hash = EXCLUDED.token_hash, email = EXCLUDED.email,
-              invited_by = EXCLUDED.invited_by, invited_at = now()
-        WHERE customer_reviews.status = 'invited'
-       RETURNING *`,
-      [b.id, b.departure_id, b.tour_product_id, b.route, tourDate, b.customer_email || null, hash(token), by(req)])).rows[0];
-    if (!row) throw fail(409, "This traveler has already sent their review. Find it under Reviews.");
-    const url = reviewUrl(token);
-    let emailed = false;
-    if (send) {
-      const { throughPartner } = await import("./partner.js");
-      const r = await sendEmail(await throughPartner(pool, { pledgeId: b.id }, reviewRequestEmail({
-        to: b.customer_email, customerName: firstName(b.customers), route: b.route, dateLabel: tourDate, url,
-      })));
-      emailed = !!r?.ok || r?.mode === "log";
-      if (emailed) await pool.query(`UPDATE customer_reviews SET emailed_at = now() WHERE id = $1`, [row.id]);
-    }
+    const r = await inviteForReview(b, { invitedBy: by(req), send, sendEmail, reviewRequestEmail });
+    if (!r) throw fail(409, "This traveler has already sent their review. Find it under Reviews.");
+    const { url, emailed, row } = r;
     await logAudit(req, { action: send ? "review.link_emailed" : "review.link_created", entity: "booking", entityId: b.id, detail: { reviewId: Number(row.id), emailed } });
     res.status(201).json({ url, emailed, review: mapAdminReview({ ...row, emailed_at: emailed ? new Date() : row.emailed_at }) });
   }));

@@ -129,6 +129,13 @@ export function goAheadNotifyDryRun(env = process.env) {
   return env.GOAHEAD_NOTIFY_DRY_RUN !== "0";
 }
 
+// Review links, the day after a tour ends. Its own switch: it emails
+// customers, and going live is a decision about them, not about any other job.
+// Go live with REVIEW_INVITE_DRY_RUN=0 after reading a few days of the dry run.
+export function reviewInviteDryRun(env = process.env) {
+  return env.REVIEW_INVITE_DRY_RUN !== "0";
+}
+
 export function auditWatchBase(env = process.env) {
   return (env.AUDIT_WATCH_BASE || env.APP_URL || "https://sawa.tours").replace(/\/$/, "");
 }
@@ -375,6 +382,18 @@ export function startJobScheduler(env = process.env) {
   emailFirst.unref();
   emailRepeat.unref();
 
+  // 069 — review links, daily, offset from every other tick so they never
+  // contend for the pooler's connection limit.
+  const reviewDry = reviewInviteDryRun(env);
+  const reviewTick = () => runSafely("review-invites", async (opts) => {
+    const { runReviewInvites } = await import("./review-invites.js");
+    return runReviewInvites({ log: opts.log, dryRun: reviewDry });
+  });
+  const reviewFirst = setTimeout(reviewTick, FIRST_RUN_DELAY_MS * 11);
+  const reviewRepeat = setInterval(reviewTick, DAY_MS);
+  reviewFirst.unref();
+  reviewRepeat.unref();
+
   // 058 — a direct booking not confirmed by email within 24 hours expires,
   // silently. Every 15 minutes; nothing to do before the migration.
   const holdTick = () => runSafely("booking-confirmation-expiry", async (opts) => {
@@ -402,8 +421,13 @@ export function startJobScheduler(env = process.env) {
     ? "[jobs] goahead-notify is DRY-RUN — it will log which travelers would be told their date is confirmed and email nobody. "
       + "The booking confirmation promises this email. Set GOAHEAD_NOTIFY_DRY_RUN=0 to go live, after checking the dry-run backlog."
     : "[jobs] goahead-notify is LIVE — hourly, to the travelers on each confirmed departure.");
+  console.log(reviewDry
+    ? "[jobs] review-invites is DRY-RUN — daily, it will log which travelers would be emailed a review link and email nobody. "
+      + "Set REVIEW_INVITE_DRY_RUN=0 to go live, after checking the dry-run list."
+    : "[jobs] review-invites is LIVE — daily, travelers are emailed their review link the day after their tour ends.");
   return () => {
     clearTimeout(first); clearInterval(repeat);
+    clearTimeout(reviewFirst); clearInterval(reviewRepeat);
     clearTimeout(auditFirst); clearInterval(auditRepeat);
     clearTimeout(alertFirst); clearInterval(alertRepeat);
     clearTimeout(noticeFirst); clearInterval(noticeRepeat);
